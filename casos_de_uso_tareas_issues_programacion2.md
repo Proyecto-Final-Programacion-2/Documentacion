@@ -19,7 +19,8 @@ integración en trabajo implementable y verificable.
 -   **Catálogo:** copia local de categorías, profesionales y agendas;
     sincronización snapshot/incremental; filtros locales; API propia
     para KMP y turnos.
--   **Turnos:** disponibilidad, holds, procesos de reserva, integración
+-   **Turnos:** registro e inicio de sesión de usuarios finales, emisión
+    de sus JWT, disponibilidad, holds, procesos de reserva, integración
     REST/Kafka, reservas propias por usuario y cancelaciones.
 -   **Documentación:** README general, diagramas, contratos internos,
     modelos, decisiones, evidencias y guía de ejecución.
@@ -32,7 +33,7 @@ no debe implementarse. Se consume mediante REST, Redis y Kafka.
 ### CU-01 --- Registrar usuario final
 
 **Actor:** visitante.\
-**Repositorio principal:** `app-kmp` + backend que gestione identidad.\
+**Repositorio principal:** `app-kmp` + `turnos` (identidad de usuario).\
 **Flujo:** completa login, contraseña, nombre, apellido, email y
 opcionalmente imageUrl; KMP envía los datos; backend valida, almacena
 contraseña con hashing y activa la cuenta.\
@@ -44,6 +45,7 @@ contraseña nunca se almacena ni devuelve en texto plano.
 ### CU-02 --- Iniciar sesión
 
 **Actor:** usuario registrado.\
+**Repositorio principal:** `app-kmp` + `turnos`.\
 **Flujo:** ingresa credenciales; backend autentica y emite JWT; KMP
 conserva la sesión de forma segura y lo envía en solicitudes
 protegidas.\
@@ -240,10 +242,12 @@ propios números.
 #### CAT-01 --- \[Infra\] Configurar persistencia y migraciones del catálogo
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M1\
-**Tareas** - \[ \] Definir entidades categoría, profesional, agenda
-semanal y versión local. - \[ \] Configurar base de datos servidor y
-migraciones propias. - \[ \] Configurar Docker Compose y variables
-externas. - \[ \] Verificar que no se comparten tablas ni migraciones
+**Estado (04/12/2026):** implementación verificada con H2 y PostgreSQL real
+en Docker Compose; Flyway aplica la migración v2.
+**Tareas** - \[x\] Definir entidades categoría, profesional, agenda
+semanal y versión local. - \[x\] Configurar base de datos servidor y
+migraciones propias. - \[x\] Configurar Docker Compose y variables
+externas. - \[x\] Verificar que no se comparten tablas ni migraciones
 con turnos.
 
 **Aceptación:** servicio arranca en entorno limpio y persiste sus datos
@@ -252,10 +256,12 @@ en su propia base/esquema.
 #### CAT-02 --- \[Integración\] Cliente REST y configuración técnica de cátedra
 
 **Prioridad:** P0 · **Estimación:** 3 h · **Milestone:** M1\
-**Tareas** - \[ \] Cargar URL y JWT técnico desde configuración
-segura. - \[ \] Implementar cliente autenticado para snapshot y
-ocupaciones si corresponde a este servicio. - \[ \] Definir timeout y
-traducción de errores. - \[ \] Evitar registrar tokens o contraseñas en
+**Estado (29/11/2026):** cliente y pruebas simuladas implementados; falta
+configurar el JWT técnico y probar contra el servicio real.
+**Tareas** - \[x\] Cargar URL y JWT técnico desde configuración
+segura. - \[x\] Implementar cliente autenticado para snapshot y
+ocupaciones si corresponde a este servicio. - \[x\] Definir timeout y
+traducción de errores. - \[x\] Evitar registrar tokens o contraseñas en
 logs.
 
 **Aceptación:** puede invocar endpoints protegidos con Bearer token sin
@@ -264,9 +270,14 @@ secretos hardcodeados.
 #### CAT-03 --- \[Sync\] Implementar snapshot completo
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M2\
-**Tareas** - \[ \] Consumir `GET /api/synchronization/snapshot`. - \[ \]
-Mapear las tres colecciones. - \[ \] Aplicar cambios
-transaccionalmente/consistentemente. - \[ \] Guardar `snapshotVersion`
+**Estado (04/12/2026):** sincronización completa con inicialización
+automática cuando la versión local está en cero, disparador manual protegido
+y consulta de estado protegida. Reemplazo transaccional verificado con H2 y
+contra PostgreSQL/Compose usando el snapshot real de la cátedra (versión 730:
+8 categorías, 24 profesionales y 44 agendas).
+**Tareas** - \[x\] Consumir `GET /api/synchronization/snapshot`. - \[x\]
+Mapear las tres colecciones. - \[x\] Aplicar cambios
+transaccionalmente/consistentemente. - \[x\] Guardar `snapshotVersion`
 al final, nunca antes.
 
 **Aceptación:** snapshot inicial y reconstrucción dejan las colecciones
@@ -275,10 +286,14 @@ y versión alineadas.
 #### CAT-04 --- \[Redis\] Leer metadata, versiones y entidades
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M2\
-**Tareas** - \[ \] Configurar ACL con los valores entregados por la
-integración. - \[ \] Leer `catedra:sync:metadata` y versiones. - \[ \]
-Leer `catedra:sync:changes:{version}`. - \[ \] Leer entidades afectadas
-desde los Hash correspondientes. - \[ \] No acceder a `catedra:holds:*`.
+**Estado (29/11/2026):** adaptador de lectura implementado y probado con
+Redis simulado y con la instancia de la cátedra; la ACL del usuario
+técnico permitió las lecturas contractuales.
+**Tareas** - \[x\] Configurar conexión autenticada con los valores
+entregados por la integración. - \[x\] Leer `catedra:sync:metadata` y
+versiones. - \[x\] Leer `catedra:sync:changes:{version}`. - \[x\] Leer
+entidades afectadas desde los Hash correspondientes. - \[x\] No acceder
+a `catedra:holds:*`.
 
 **Aceptación:** puede reconstruir los cambios de una versión respetando
 namespaces y permisos.
@@ -286,11 +301,8 @@ namespaces y permisos.
 #### CAT-05 --- \[Kafka\] Consumir CatalogUpdated e implementar incremental
 
 **Prioridad:** P0 · **Estimación:** 5 h · **Milestone:** M2\
-**Tareas** - \[ \] Suscribirse al topic recibido en `integration`. - \[
-\] Validar `schemaVersion` y `eventType`. - \[ \] Deduplicar por
-`eventId`. - \[ \] Aplicar versiones en orden y avanzar versión solo
-tras persistencia exitosa. - \[ \] Confirmar offset después de
-persistir.
+**Estado:** implementación local completa; pruebas unitarias y de persistencia H2 ejecutadas. No se verificó conexión al broker Kafka real.
+**Tareas** - \[x\] Suscribirse al topic y grupo externos configurados. - \[x\] Validar `schemaVersion`, `eventType`, campos obligatorios y key. - \[x\] Deduplicar persistentemente por `eventId`. - \[x\] Aplicar versiones consecutivas en una transacción y actualizar la versión al final. - \[x\] Confirmar offset después de persistir; ante errores, reintentar sin límite y no confirmar.
 
 **Aceptación:** una notificación duplicada no repite efectos y los
 cambios se aplican ordenados.
@@ -298,10 +310,8 @@ cambios se aplican ordenados.
 #### CAT-06 --- \[Recovery\] Recuperar catálogo con snapshot ante discontinuidad
 
 **Prioridad:** P0 · **Estimación:** 3 h · **Milestone:** M2\
-**Tareas** - \[ \] Comparar versión local, `currentVersion` y
-`oldestAvailableVersion`. - \[ \] Detectar historial faltante/no
-verificable. - \[ \] Ejecutar snapshot y reemplazo consistente. - \[ \]
-Probar pérdida de versiones y reinicio.
+**Estado:** recuperación integrada al consumidor CAT-05; pruebas unitarias y de persistencia H2 ejecutadas. No se verificó REST/Kafka real.
+**Tareas** - \[x\] Comparar versión local, `currentVersion` y `oldestAvailableVersion`. - \[x\] Detectar huecos y cambios Redis faltantes. - \[x\] Descargar snapshot y reemplazar catálogo, versión e `eventId` en una transacción. - \[x\] Mantener el evento sin confirmar si el snapshot todavía no alcanza su versión.
 
 **Aceptación:** ante discontinuidad no intenta aplicar un historial
 incompleto.
@@ -309,10 +319,11 @@ incompleto.
 #### CAT-07 --- \[API\] Exponer consultas y filtros locales
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M2\
-**Tareas** - \[ \] Definir DTOs y endpoints internos. - \[ \] Filtrar
-por categoría, nombre, habilitado y disponibilidad. - \[ \] Proteger
-endpoints y validar parámetros. - \[ \] No consultar al servicio central
-por cada búsqueda.
+**Estado:** implementado; pruebas de persistencia H2 y API autenticada ejecutadas.
+**Endpoint:** `GET /api/professionals?categoryId=1&name=ana&enabled=true&availableOn=2026-11-30&page=0&size=20`.
+**Tareas** - \[x\] Definir DTOs y endpoint de búsqueda local paginada. - \[x\] Filtrar por categoría, nombre (sin distinguir mayúsculas), habilitado y agenda semanal activa para la fecha indicada. - \[x\] Proteger con JWT `ROLE_USER` y validar filtros/paginación. - \[x\] Resolver búsqueda desde la copia local, sin llamada al servicio central.
+
+`availableOn` significa que existe una franja semanal activa ese día; no representa que un horario concreto esté libre de turnos/holds. La consulta de disponibilidad real corresponde al flujo de Turnos.
 
 **Aceptación:** filtros se resuelven sobre la copia local y son
 consumibles desde KMP y turnos.
@@ -320,42 +331,78 @@ consumibles desde KMP y turnos.
 #### CAT-08 --- \[Test\] Pruebas de sincronización y búsqueda
 
 **Prioridad:** P0 · **Estimación:** 3 h · **Milestone:** M5\
-**Tareas** - \[ \] Probar snapshot. - \[ \] Probar incremental y evento
-duplicado. - \[ \] Probar discontinuidad y recuperación. - \[ \] Probar
-filtros y resultados vacíos.
+**Estado (04/12/2026):** **46 pruebas pasan** con H2 y mocks. PostgreSQL/Compose,
+snapshot REST real e incremental por Kafka/Redis también fueron verificados;
+el fallback CAT-06 ante discontinuidad no se ha forzado contra servicios reales.
+**Tareas** - \[x\] Probar snapshot, reemplazo y rollback. - \[x\] Probar incremental, evento duplicado y notificación atrasada. - \[x\] Probar discontinuidad, snapshot de recuperación y snapshot insuficiente. - \[x\] Probar validación Kafka, ausencia de ACK ante fallas y filtros/resultados vacíos.
 
 **Aceptación:** pruebas automatizadas reproducibles para los escenarios
 principales.
 
 ### Repositorio `turnos`
 
+#### TUR-00 --- \[Auth\] Registro, inicio de sesión y emisión de JWT
+
+**Prioridad:** P0 · **Estimación:** 5 h · **Milestone:** M1\
+**Responsable de identidad:** `turnos`. El JWT de usuario final será
+emitido por este servicio y validado por los dos backends; es
+independiente del JWT técnico de la cátedra.
+
+**Tareas**
+- [ ] Implementar `POST /api/register` con `login`, `password`,
+  `firstName`, `lastName`, `email`, `imageUrl` opcional y `langKey`
+  opcional con valor predeterminado `es`.
+- [ ] Validar los campos según el modelo compatible con JHipster,
+  activar la cuenta al registrarla y rechazar login/email duplicados.
+- [ ] Guardar contraseñas mediante hashing BCrypt; nunca exponerlas en
+  respuestas ni logs.
+- [ ] Implementar `POST /api/authenticate` con credenciales, firmar JWT
+  de usuario final con expiración y responder `id_token`.
+- [ ] Persistir usuarios y roles en la base de `turnos` mediante una
+  migración propia; no compartir cuentas con la cátedra.
+
+**Aceptación:** un usuario válido puede registrarse e iniciar sesión;
+la respuesta no contiene contraseña; datos inválidos y credenciales
+incorrectas se rechazan; los usuarios quedan activos y las credenciales
+técnicas de cátedra no participan de este flujo.
+
 #### TUR-01 --- \[Infra\] Modelo de datos y persistencia propia
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M1\
-**Tareas** - \[ \] Modelar proceso, reserva, estado, IDs externos y
-vencimiento. - \[ \] Asociar cada proceso/reserva al usuario final
-autenticado. - \[ \] Configurar base de datos servidor y migraciones
-independientes. - \[ \] Preparar Docker Compose.
+**Tareas**
+- [x] Modelar proceso, reserva, estado, IDs externos y vencimiento.
+- [x] Asociar cada proceso/reserva al usuario final autenticado.
+- [x] Generar y persistir un `externalPatientId` estable por usuario,
+  distinto del ID interno.
+- [x] Configurar persistencia PostgreSQL y migraciones independientes.
+- [x] Mantener la base PostgreSQL de Turnos en Docker Compose.
 
 **Aceptación:** no depende de tablas/repositorios de catálogo y puede
-identificar al dueño de cada proceso.
+identificar al dueño de cada proceso; los identificadores y el
+vencimiento externos quedan persistidos junto con los datos del turno.
 
 #### TUR-02 --- \[Security\] JWT y autorización por propietario
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M1\
-**Tareas** - \[ \] Proteger endpoints. - \[ \] Validar JWT entre
-servicios según el diseño elegido. - \[ \] Obtener identidad desde el
-contexto autenticado, no desde un ID libre del cliente. - \[ \] Rechazar
-lectura/cancelación de recursos ajenos.
+**Tareas** - \[ \] Proteger endpoints de ambos backends, dejando públicos
+solo registro e inicio de sesión. - \[ \] Validar en Catálogo los JWT
+emitidos por Turnos con la clave/configuración compartida por entorno.
+- \[ \] Obtener la identidad y el ID del usuario desde el contexto
+autenticado, nunca desde un ID libre del cliente. - \[ \] Usar esa
+identidad como propietario al implementar consultas y cancelaciones de
+reservas.
 
-**Aceptación:** pruebas demuestran aislamiento entre dos usuarios.
+**Aceptación:** endpoints protegidos rechazan solicitudes anónimas,
+tokens inválidos o vencidos; ambos servicios aceptan JWT válidos emitidos
+por Turnos; pruebas verifican que la identidad autenticada no se puede
+suplantar enviando otro ID. El aislamiento de reservas se prueba al
+implementar sus operaciones en `TUR-08` y `TUR-09`.
 
 #### TUR-03 --- \[Integration\] Cliente del servicio de catálogo
 
 **Prioridad:** P0 · **Estimación:** 3 h · **Milestone:** M1\
-**Tareas** - \[ \] Definir contrato explícito con catálogo. - \[ \]
-Consultar profesional y agenda vigente. - \[ \] Autenticar comunicación
-entre servicios. - \[ \] Manejar timeout, 4xx y 5xx.
+**Estado:** cliente REST implementado y probado localmente con MockRestServiceServer.
+**Tareas** - \[x\] Definir contrato explícito mediante profesional, categoría y agendas semanales. - \[x\] Consultar `GET /api/professionals/{id}` del servicio local. - \[x\] Reenviar el JWT emitido por Turnos para mantener autenticación entre servicios. - \[x\] Manejar timeout, 404, 401/403, 4xx, 5xx y respuesta inválida.
 
 **Aceptación:** turnos obtiene datos vigentes sin leer la base de
 catálogo.
@@ -363,29 +410,26 @@ catálogo.
 #### TUR-04 --- \[Availability\] Calcular slots disponibles
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M3\
-**Tareas** - \[ \] Generar slots desde horario semanal y duración. - \[
-\] Consultar `GET /api/appointment-occupancies`. - \[ \] Excluir slots
-`CONFIRMED` y `HELD`. - \[ \] Validar fechas, profesional habilitado y
-rango de consulta.
+**Estado:** implementado localmente; pruebas de generación, ocupaciones, rango y profesional deshabilitado pasan.
+**Endpoint:** `GET /api/availability?professionalId=15&from=2026-12-07&to=2026-12-07`.
+**Tareas** - \[x\] Generar slots desde horario semanal y duración. - \[x\] Consultar `GET /api/appointment-occupancies` con el JWT técnico. - \[x\] Excluir slots `CONFIRMED` y `HELD`. - \[x\] Validar rango, profesional, existencia y habilitación.
 
 **Aceptación:** solo se ofrecen slots habilitados y no ocupados.
 
 #### TUR-05 --- \[Reservation\] Crear hold y confirmar inicialmente
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M3\
-**Tareas** - \[ \] Crear proceso local asociado al usuario. - \[ \]
-Invocar `POST /api/appointment-holds`. - \[ \] Persistir `holdId`,
-`reservationProcessId`, `expiresAt`. - \[ \] Invocar endpoint de
-confirmación inicial. - \[ \] Persistir estado `WAITING_FOR_PHONE`.
+**Estado:** implementado localmente; pruebas REST simulada y persistencia de estados implementadas.
+**Endpoint:** `POST /api/reservations` con JWT de usuario y datos `professionalId`, `date`, `startTime`, `patientFirstName`, `patientLastName`.
+**Tareas** - \[x\] Crear proceso local asociado al usuario autenticado. - \[x\] Validar el slot disponible y derivar el `externalPatientId` estable del usuario, nunca desde el cliente. - \[x\] Invocar `POST /api/appointment-holds` con JWT técnico y persistir `holdId`, `reservationProcessId`, `expiresAt`. - \[x\] Invocar la confirmación inicial y persistir `WAITING_FOR_PHONE`.
 
 **Aceptación:** proceso queda recuperable y respeta vencimiento externo.
 
 #### TUR-06 --- \[Kafka\] Consumir solicitud de teléfono
 
 **Prioridad:** P0 · **Estimación:** 3 h · **Milestone:** M3\
-**Tareas** - \[ \] Consumir `AdditionalInformationRequested`. - \[ \]
-Validar campos y `schemaVersion`. - \[ \] Guardar `eventId` para usarlo
-como `requestEventId`. - \[ \] Asociar evento al proceso correcto.
+**Estado:** consumidor Kafka implementado localmente y probado con mocks; no probado contra el broker real.
+**Tareas** - \[x\] Suscribirse al topic configurado de acciones y validar key `reservationProcessId`. - \[x\] Validar `eventType`, `requiredField`, campos obligatorios y `schemaVersion=1`. - \[x\] Deduplicar persistentemente por `eventId` y guardar `request_event_id` en el proceso. - \[x\] Confirmar offset únicamente después de persistir; un fallo no confirma y permite reintento.
 
 **Aceptación:** solicitud queda persistida y disponible para KMP sin
 duplicar efectos.
@@ -393,11 +437,9 @@ duplicar efectos.
 #### TUR-07 --- \[Kafka\] Publicar teléfono y procesar resultado
 
 **Prioridad:** P0 · **Estimación:** 5 h · **Milestone:** M3\
-**Tareas** - \[ \] Validar y normalizar teléfono. - \[ \] Publicar
-`AdditionalInformationSubmitted` con todos los campos obligatorios. - \[
-\] Usar `reservationProcessId` como message key. - \[ \] Procesar
-confirmación, rechazo, expiración e invalidez. - \[ \] Deduplicar por
-`eventId`.
+**Estado:** publicación y procesamiento local implementados y probados con mocks.
+**Endpoint:** `POST /api/reservations/{reservationProcessId}/phone`.
+**Tareas** - \[x\] Validar y normalizar teléfono según el contrato antes de publicar. - \[x\] Publicar `AdditionalInformationSubmitted` con campos obligatorios y key `reservationProcessId`. - \[x\] Procesar confirmación, rechazo, expiración e invalidez en el topic de acciones. - \[x\] Deduplicar persistemente por `eventId` y converger estado/reservationId.
 
 **Aceptación:** se completa el flujo asincrónico y el estado local
 converge correctamente.
@@ -405,19 +447,18 @@ converge correctamente.
 #### TUR-08 --- \[Reservations\] Consultar reservas propias
 
 **Prioridad:** P0 · **Estimación:** 3 h · **Milestone:** M4\
-**Tareas** - \[ \] Consultar `GET /api/appointments` con
-`externalPatientId`. - \[ \] Aplicar también la asociación local con el
-usuario autenticado. - \[ \] Mapear paginación y estados. - \[ \] No
-exponer reservas de otros usuarios.
+**Estado:** consulta local protegida implementada y probada; reconciliación REST central lista como adaptador.
+**Endpoint:** `GET /api/reservations?status=CONFIRMED&from=2026-12-01&to=2026-12-31&page=0&size=20`.
+**Tareas** - \[x\] Consultar `GET /api/appointments` con el `externalPatientId` derivado del usuario autenticado. - \[x\] Aplicar además la asociación local por `ownerUserId` y `reservationProcessId`. - \[x\] Mapear paginación, estados y datos centrales. - \[x\] Nunca aceptar `externalPatientId` del cliente ni devolver reservas ajenas.
 
 **Aceptación:** el usuario solo visualiza sus reservas.
 
 #### TUR-09 --- \[Reservations\] Cancelar reserva propia
 
 **Prioridad:** P0 · **Estimación:** 3 h · **Milestone:** M4\
-**Tareas** - \[ \] Verificar propietario y estado. - \[ \] Invocar
-endpoint REST de cancelación. - \[ \] Procesar `AppointmentCancelled`. -
-\[ \] Hacer operación idempotente y reconciliar respuesta/evento.
+**Estado:** implementación local y pruebas de propietario, estado y idempotencia completadas.
+**Endpoint:** `POST /api/reservations/{reservationProcessId}/cancel`, body opcional con `reason` de hasta 500 caracteres.
+**Tareas** - \[x\] Verificar propietario y estado local antes de llamar a la cátedra. - \[x\] Invocar el endpoint REST de cancelación con JWT técnico. - \[x\] Procesar `AppointmentCancelled` mediante el flujo Kafka existente y persistir estado/fecha de cancelación. - \[x\] Repetir una cancelación ya localmente cancelada sin volver a llamar al servicio central.
 
 **Aceptación:** solo se cancela una reserva propia confirmada;
 repetición no duplica efectos.
@@ -425,21 +466,16 @@ repetición no duplica efectos.
 #### TUR-10 --- \[Recovery\] Recuperación de procesos y reintentos
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M5\
-**Tareas** - \[ \] Definir máquina de estados local. - \[ \] Implementar
-timeouts y reintentos limitados. - \[ \] Reconciliar por REST cuando un
-timeout deje resultado incierto. - \[ \] Recuperar procesos pendientes
-al reiniciar. - \[ \] Evitar que eventos tardíos reabran estados
-finales.
+**Estado:** recuperación local implementada y probada con mocks.
+**Tareas** - \[x\] Definir estados locales y bloquear retrocesos desde estados finales. - \[x\] Expirar procesos pendientes al alcanzar `expiresAt`. - \[x\] Limitar reconciliaciones REST a tres intentos por proceso. - \[x\] Ejecutar reconciliación al arrancar y periódicamente. - \[x\] Reconciliar confirmación, cancelación, teléfono pendiente e invalidez desde la respuesta central.
 
 **Aceptación:** no hay reintentos infinitos ni retrocesos de estado.
 
 #### TUR-11 --- \[Test\] Pruebas de reservas, autorización e idempotencia
 
 **Prioridad:** P0 · **Estimación:** 4 h · **Milestone:** M5\
-**Tareas** - \[ \] Probar hold y confirmación inicial. - \[ \] Probar
-confirmación, rechazo y expiración. - \[ \] Probar evento duplicado. -
-\[ \] Probar consulta/cancelación por propietario. - \[ \] Probar
-recuperación de proceso pendiente.
+**Estado:** matriz de pruebas ampliada y ejecutada con H2 y mocks; **46 pruebas pasan**.
+**Tareas** - \[x\] Probar hold y confirmación inicial. - \[x\] Probar confirmación, rechazo, expiración e invalidez. - \[x\] Probar evento duplicado y bloqueo de retrocesos desde estados finales. - \[x\] Probar consulta/cancelación por propietario y aislamiento de usuarios. - \[x\] Probar recuperación, límite de intentos y reconciliación de proceso pendiente.
 
 **Aceptación:** escenarios principales automatizados y reproducibles.
 
@@ -627,7 +663,7 @@ seguridad y flujo de reserva.
 
 ## 5. Orden recomendado de ejecución
 
-1.  M1: `CAT-01`, `TUR-01`, `TUR-02`, `KMP-01`, `KMP-02`, `DOC-02`,
+1.  M1: `CAT-01`, `TUR-00`, `TUR-01`, `TUR-02`, `KMP-01`, `KMP-02`, `DOC-02`,
     `DOC-03`, `INT-01`.
 2.  M2: `CAT-02` a `CAT-07`, `KMP-03`, `INT-02`.
 3.  M3: `TUR-03` a `TUR-07`, `KMP-04`, `KMP-05`, `INT-03`.
